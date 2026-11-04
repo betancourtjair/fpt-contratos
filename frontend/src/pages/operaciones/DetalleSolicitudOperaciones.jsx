@@ -169,7 +169,9 @@ export default function DetalleSolicitudOperaciones() {
           {Object.entries(datos).map(([k, v]) => (
             <div key={k} style={{ display: 'contents' }}>
               <dt><strong>{ETIQUETAS_DATOS[k] || k}</strong></dt>
-              <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{formatearValor(k, v)}</dd>
+              <dd style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {/^https?:\/\//i.test(String(v)) ? <a href={v} target="_blank" rel="noreferrer">{v}</a> : formatearValor(k, v)}
+              </dd>
             </div>
           ))}
           <dt><strong>Capturada por</strong></dt>

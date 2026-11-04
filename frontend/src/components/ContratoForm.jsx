@@ -241,7 +241,8 @@ export function contratoFormVacio() {
 
 export function validarContrato(valores, opciones = {}) {
   const errores = {};
-  if (!valores.titulo?.trim()) errores.titulo = 'El título es obligatorio.';
+  // El título se genera solo al crear (tipo - fecha - área - folio); solo se exige al editarlo.
+  if (opciones.requiereTitulo && !valores.titulo?.trim()) errores.titulo = 'El título es obligatorio.';
   if (!valores.tipoContratoId) errores.tipoContratoId = 'Selecciona un tipo de contrato.';
   if (!valores.parte?.trim()) errores.parte = 'Indica qué parte de FPT contrata.';
   if (!valores.contraparteNombre?.trim()) errores.contraparteNombre = 'El nombre de la contraparte es obligatorio.';
@@ -357,7 +358,7 @@ export function validarContrato(valores, opciones = {}) {
   return errores;
 }
 
-export default function ContratoForm({ valores, onChange, errores = {}, tipos = [], clubes = [], disabled = false }) {
+export default function ContratoForm({ valores, onChange, errores = {}, tipos = [], clubes = [], disabled = false, mostrarTitulo = false }) {
   function set(campo, valor) {
     onChange({ ...valores, [campo]: valor });
   }
@@ -370,6 +371,12 @@ export default function ContratoForm({ valores, onChange, errores = {}, tipos = 
 
   return (
     <div>
+      {!mostrarTitulo && (
+        <p className="hint" style={{ marginTop: 0 }}>
+          El título del contrato se genera automáticamente (tipo de contrato, fecha de solicitud, área solicitante y folio).
+        </p>
+      )}
+      {mostrarTitulo && (
       <div className="field has-error-wrap">
         <label htmlFor="titulo">Título del contrato *</label>
         <input
@@ -382,6 +389,7 @@ export default function ContratoForm({ valores, onChange, errores = {}, tipos = 
         />
         {errores.titulo && <div className="error-text">{errores.titulo}</div>}
       </div>
+      )}
 
       <div className="field">
         <label htmlFor="descripcion">Descripción</label>
@@ -571,9 +579,10 @@ export default function ContratoForm({ valores, onChange, errores = {}, tipos = 
       )}
 
       <hr className="divider" />
-      <h3>Condiciones económicas y vigencia</h3>
+      <h3>{esNda ? 'Vigencia' : 'Condiciones económicas y vigencia'}</h3>
 
       <div className="form-row-3">
+        {!esNda && (
         <div className="field">
           <label htmlFor="monto">Monto</label>
           <input
@@ -587,12 +596,15 @@ export default function ContratoForm({ valores, onChange, errores = {}, tipos = 
           />
           {errores.monto && <div className="error-text">{errores.monto}</div>}
         </div>
+        )}
+        {!esNda && (
         <div className="field">
           <label htmlFor="moneda">Moneda</label>
           <select id="moneda" value={valores.moneda} disabled={disabled} onChange={(e) => set('moneda', e.target.value)}>
             {MONEDAS.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
         </div>
+        )}
         <div className="field">
           <label htmlFor="diasAvisoVencimiento">Días de aviso de vencimiento</label>
           <input

@@ -264,7 +264,7 @@ export default function DetalleContrato() {
   async function guardarEdicion(e) {
     e.preventDefault();
     const tipoElegidoValidacion = tipos.find((t) => t.id === valoresEdit.tipoContratoId);
-    const erroresValidacion = validarContrato(valoresEdit, { requiereClub: !!tipoElegidoValidacion?.esFranquicia });
+    const erroresValidacion = validarContrato(valoresEdit, { requiereClub: !!tipoElegidoValidacion?.esFranquicia, requiereTitulo: true });
     setErroresEdit(erroresValidacion);
     if (Object.keys(erroresValidacion).length > 0) return;
 
@@ -491,7 +491,7 @@ export default function DetalleContrato() {
 
             {editando ? (
               <form onSubmit={guardarEdicion}>
-                <ContratoForm valores={valoresEdit} onChange={setValoresEdit} errores={erroresEdit} tipos={tipos} clubes={clubes} />
+                <ContratoForm valores={valoresEdit} onChange={setValoresEdit} errores={erroresEdit} tipos={tipos} clubes={clubes} mostrarTitulo />
                 <div className="form-actions">
                   <button type="submit" className="btn btn-primary" disabled={guardando}>
                     {guardando ? 'Guardando…' : 'Guardar cambios'}

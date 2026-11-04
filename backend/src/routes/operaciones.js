@@ -44,7 +44,7 @@ const TIPOS = {
     campoArchivos: 'evidencia',
     archivosRequeridos: false,
     requeridos: { socioNombre: 'Socio', socioNumero: 'No. de socio', hechos: 'Hechos que motivan la baja extraordinaria' },
-    opcionales: ['comentarios'],
+    opcionales: ['videoUrl', 'comentarios'],
     validaciones: true,
   },
   baja_invitado: {
@@ -58,7 +58,7 @@ const TIPOS = {
       invitadoNombre: 'Invitado',
       hechos: 'Hechos que motivan la baja extraordinaria',
     },
-    opcionales: ['comentarios'],
+    opcionales: ['videoUrl', 'comentarios'],
     validaciones: true,
   },
   citatorio_profeco: {
@@ -271,6 +271,9 @@ router.post(
       if (datos.disponibilidadVideo === 'no' && !datos.comentarios) {
         throw badRequest('Si no cuentas con las videograbaciones o la informacion, indica el motivo en comentarios adicionales.');
       }
+    }
+    if (datos.videoUrl && !/^https?:\/\/\S+$/i.test(datos.videoUrl)) {
+      throw badRequest('El enlace de videograbaciones debe iniciar con http:// o https:// (liga para compartir de OneDrive).');
     }
     if (body.tipo === 'citatorio_profeco' && Number.isNaN(Date.parse(datos.fechaRecepcion))) {
       throw badRequest('Fecha de recepcion invalida.');

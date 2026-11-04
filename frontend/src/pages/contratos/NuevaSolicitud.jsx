@@ -58,7 +58,7 @@ export default function NuevaSolicitud() {
         api.get('/tipos-contrato')
           .then((data) => setTipos(
                     // Los tipos de franquicia se solicitan desde su propio módulo (Franquicias), no aquí.
-                        (unwrap(data, 'tiposContrato') || []).filter((t) => t.activo !== false && !t.esFranquicia)
+                        (unwrap(data, 'tiposContrato') || []).filter((t) => t.activo !== false && !t.esFranquicia && String(t.nombre || '').trim().toLowerCase() !== 'arrendamiento')
                   ))
           .catch(() => {});
   }, []);

@@ -137,6 +137,27 @@ function puedeVerContrato(contrato, usuario, tienePendiente) {
   return false;
 }
 
+// "Arrendamiento" ya no se solicita desde Contratos (tiene su modulo): se identifica por nombre.
+function esTipoArrendamiento(tipo) {
+  return String(tipo?.nombre || '').trim().toLowerCase() === 'arrendamiento';
+}
+
+// Titulo automatico: "<Tipo> - <AAAA-MM-DD> - <Area solicitante> - <Folio>". El area sale del
+// usuario que solicita (usuarios.area); en franquicias es el club. Si no hay area, se omite.
+async function generarTituloContrato(client, { tipoContrato, usuario, clubId, folio }) {
+  let area = '';
+  if (tipoContrato.es_franquicia && clubId) {
+    const { rows } = await client.query('SELECT nombre FROM clubes WHERE id = $1', [clubId]);
+    area = rows[0]?.nombre || '';
+  }
+  if (!area) {
+    const { rows } = await client.query('SELECT area FROM usuarios WHERE id = $1', [usuario.id]);
+    area = rows[0]?.area || '';
+  }
+  const fecha = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return [tipoContrato.nombre, fecha, String(area).trim(), folio].filter(Boolean).join(' - ');
+}
+
 // ---------------------------------------------------------------------------
 // POST /api/contratos - crear borrador
 // ---------------------------------------------------------------------------
@@ -145,14 +166,20 @@ router.post(
   requireAuth,
   asyncHandler(async (req, res) => {
     const body = req.body || {};
-    const { titulo, tipoContratoId, parte, contraparteNombre } = body;
-    if (!titulo || !tipoContratoId || !parte || !contraparteNombre) {
-      throw badRequest('titulo, tipoContratoId, parte y contraparteNombre son requeridos.');
+    const { tipoContratoId, parte, contraparteNombre } = body;
+    // El titulo ya no lo captura quien solicita: si no viene, se genera (tipo - fecha - area - folio).
+    if (!tipoContratoId || !parte || !contraparteNombre) {
+      throw badRequest('tipoContratoId, parte y contraparteNombre son requeridos.');
     }
 
     const { rows: tipoContratoRows } = await query('SELECT * FROM tipos_contrato WHERE id = $1', [tipoContratoId]);
     const tipoContrato = tipoContratoRows[0];
     if (!tipoContrato) throw badRequest('tipoContratoId no corresponde a un tipo de contrato válido.');
+
+    // Las solicitudes de arrendamiento tienen su propio modulo (Arrendamientos > Nueva solicitud).
+    if (esTipoArrendamiento(tipoContrato)) {
+      throw badRequest('Las solicitudes de arrendamiento se hacen desde el modulo de Arrendamientos (Nueva solicitud).');
+    }
 
     // Los contratos de franquicia se dan de alta exclusivamente desde el módulo de Franquicias
     // (ver ROLES_MODULO_FRANQUICIAS): un usuario sin esos roles no puede crear uno ni llamando
@@ -169,6 +196,9 @@ router.post(
     try {
       const contrato = await withTransaction(async (client) => {
         const folio = await generarFolio(client);
+        const titulo = body.titulo && String(body.titulo).trim()
+          ? String(body.titulo).trim()
+          : await generarTituloContrato(client, { tipoContrato, usuario: req.usuario, clubId: body.clubId, folio });
         const { rows } = await client.query(
           `INSERT INTO contratos
              (folio, titulo, descripcion, tipo_contrato_id, parte, contraparte_nombre,
@@ -249,6 +279,8 @@ router.get(
     // Los contratos de franquicia viven en su propio módulo (GET /api/franquicias), separado
     // por completo del listado general de "Contratos" y del Dashboard principal.
     const condiciones = ['tc.es_franquicia = false'];
+    // Arrendamiento vive en su propio modulo: no se lista aqui (salvo que se filtre por ese tipo).
+    if (!tipoContratoId) condiciones.push("LOWER(tc.nombre) <> 'arrendamiento'");
     const valores = [];
     let i = 1;
 
