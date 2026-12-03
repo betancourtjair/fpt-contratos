@@ -38,6 +38,8 @@ const arrendamientosSolicitudesRoutes = require('./routes/arrendamientos/solicit
 const arrendamientosDocumentosRoutes = require('./routes/arrendamientos/documentos');
 
 const app = express();
+// Detras del proxy de Render: necesario para que req.ip sea la IP real (limite del autorregistro).
+app.set('trust proxy', 1);
 
 const corsOrigin = process.env.CORS_ORIGIN || '*';
 app.use(

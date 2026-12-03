@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const { query } = require('../db');
 const asyncHandler = require('../utils/asyncHandler');
 const { badRequest, unauthorized, traducirErrorPostgres } = require('../utils/errors');
@@ -51,6 +52,153 @@ router.post(
 
     const token = firmarToken(usuario);
     res.json({ token, usuario: serializarUsuario(usuario) });
+  })
+);
+
+// ---------------------------------------------------------------------------
+// Autorregistro (publico) con correo @fpt.com.mx.
+// Flujo: la persona captura nombre + correo -> se le manda un enlace de verificacion (1 hora) ->
+// al abrirlo define su contrasena y SOLO ENTONCES se crea la cuenta, siempre con rol
+// "solicitante" (un admin/super_admin lo cambia despues en Administracion > Usuarios). Asi nadie
+// puede darse de alta con un correo que no es suyo, y ninguna contrasena viaja por correo.
+// ---------------------------------------------------------------------------
+const DOMINIO_REGISTRO = '@fpt.com.mx';
+const REGISTRO_VIGENCIA_MIN = 60;
+const REGISTRO_REENVIO_SEG = 60;
+
+let tablaRegistroLista = null;
+function asegurarTablaRegistro() {
+  if (!tablaRegistroLista) {
+    tablaRegistroLista = query(`CREATE TABLE IF NOT EXISTS registro_pendientes (
+      email TEXT PRIMARY KEY,
+      nombre TEXT NOT NULL,
+      area TEXT,
+      token_hash TEXT NOT NULL,
+      expira_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`).catch((err) => {
+      tablaRegistroLista = null;
+      throw err;
+    });
+  }
+  return tablaRegistroLista;
+}
+
+const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+// Limite simple por IP (en memoria) para que el endpoint publico no sirva para mandar correos en masa.
+const intentosPorIp = new Map();
+function limitarPorIp(req, max = 10, ventanaMs = 15 * 60 * 1000) {
+  const ip = req.ip || 'x';
+  const ahora = Date.now();
+  const lista = (intentosPorIp.get(ip) || []).filter((t) => ahora - t < ventanaMs);
+  if (lista.length >= max) throw badRequest('Demasiados intentos. Espera unos minutos e intentalo de nuevo.');
+  lista.push(ahora);
+  intentosPorIp.set(ip, lista);
+}
+
+const MENSAJE_REGISTRO_OK =
+  'Si el correo es valido, te enviamos un enlace para confirmar tu cuenta. Revisa tu bandeja (y spam); el enlace vence en 1 hora.';
+
+// POST /api/auth/registro  { nombre, email, area? }
+router.post(
+  '/registro',
+  asyncHandler(async (req, res) => {
+    limitarPorIp(req);
+    const { nombre, email, area } = req.body || {};
+    const correo = String(email || '').trim().toLowerCase();
+    const nombreLimpio = String(nombre || '').trim().replace(/\s+/g, ' ');
+    if (!nombreLimpio || nombreLimpio.length < 3) throw badRequest('Escribe tu nombre completo.');
+    if (!/^[a-z0-9._%+-]+@fpt\.com\.mx$/.test(correo)) {
+      throw badRequest(`Solo se permiten correos corporativos (${DOMINIO_REGISTRO}).`);
+    }
+
+    await asegurarTablaRegistro();
+
+    // Respuesta identica exista o no la cuenta, para no revelar que correos estan registrados.
+    const { rows: existentes } = await query('SELECT id FROM usuarios WHERE email = $1', [correo]);
+    if (existentes[0]) return res.json({ mensaje: MENSAJE_REGISTRO_OK });
+
+    const { rows: previos } = await query(
+      'SELECT EXTRACT(EPOCH FROM (now() - created_at)) AS seg FROM registro_pendientes WHERE email = $1',
+      [correo]
+    );
+    if (previos[0] && Number(previos[0].seg) < REGISTRO_REENVIO_SEG) {
+      throw badRequest('Ya enviamos un enlace hace un momento. Espera un minuto antes de pedir otro.');
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    await query(
+      `INSERT INTO registro_pendientes (email, nombre, area, token_hash, expira_at, created_at)
+       VALUES ($1, $2, $3, $4, now() + ($5 || ' minutes')::interval, now())
+       ON CONFLICT (email) DO UPDATE
+         SET nombre = EXCLUDED.nombre, area = EXCLUDED.area, token_hash = EXCLUDED.token_hash,
+             expira_at = EXCLUDED.expira_at, created_at = now()`,
+      [correo, nombreLimpio, area ? String(area).trim() : null, hashToken(token), String(REGISTRO_VIGENCIA_MIN)]
+    );
+
+    const base = FRONTEND_URL.replace(/#.*$/, '').replace(/\/?$/, '/');
+    const enlace = `${base}#/registro/confirmar?token=${token}&email=${encodeURIComponent(correo)}`;
+    try {
+      await enviarCorreo(
+        correo,
+        'Confirma tu cuenta de FPT Contratos',
+        `<p style="margin:0 0 16px;">Hola ${nombreLimpio.replace(/[<>&]/g, '')}, recibimos una solicitud para crear tu cuenta en <b>FPT Contratos</b>.</p>
+         <p style="margin:0 0 20px;">Confirma tu correo y elige tu contrasena con el siguiente boton. El enlace vence en ${REGISTRO_VIGENCIA_MIN} minutos.</p>
+         <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+           <tr>
+             <td style="border-radius:6px; background:#592c82;">
+               <a href="${enlace}" style="display:inline-block; padding:12px 24px; color:#ffffff; font-weight:bold; text-decoration:none; font-size:14px;">Confirmar mi cuenta</a>
+             </td>
+           </tr>
+         </table>
+         <p style="margin:20px 0 0; font-size:12px; color:#666;">Si no fuiste tu, ignora este correo: no se creara ninguna cuenta.</p>`
+      );
+    } catch (err) {
+      console.error('Error enviando correo de verificacion de registro:', err);
+      throw badRequest('No se pudo enviar el correo de verificacion. Intentalo de nuevo en unos minutos.');
+    }
+
+    res.json({ mensaje: MENSAJE_REGISTRO_OK });
+  })
+);
+
+// POST /api/auth/registro/confirmar  { email, token, password }  -> crea la cuenta (rol solicitante) e inicia sesion
+router.post(
+  '/registro/confirmar',
+  asyncHandler(async (req, res) => {
+    limitarPorIp(req, 20);
+    const { email, token, password } = req.body || {};
+    const correo = String(email || '').trim().toLowerCase();
+    if (!correo || !token || !password) throw badRequest('email, token y password son requeridos.');
+    if (String(password).length < 8) throw badRequest('La contrasena debe tener al menos 8 caracteres.');
+
+    await asegurarTablaRegistro();
+    const { rows } = await query(
+      'SELECT * FROM registro_pendientes WHERE email = $1 AND token_hash = $2 AND expira_at > now()',
+      [correo, hashToken(token)]
+    );
+    const pendiente = rows[0];
+    if (!pendiente) throw badRequest('El enlace no es valido o ya vencio. Solicita uno nuevo desde "Crear cuenta".');
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+    let usuario;
+    try {
+      const { rows: creado } = await query(
+        `INSERT INTO usuarios (email, nombre, password_hash, rol, area, debe_cambiar_password)
+         VALUES ($1, $2, $3, 'solicitante', $4, false)
+         RETURNING *`,
+        [correo, pendiente.nombre, passwordHash, pendiente.area]
+      );
+      usuario = creado[0];
+    } catch (err) {
+      const traducido = traducirErrorPostgres(err);
+      if (traducido) throw traducido;
+      throw err;
+    }
+    await query('DELETE FROM registro_pendientes WHERE email = $1', [correo]);
+
+    res.status(201).json({ token: firmarToken(usuario), usuario: serializarUsuario(usuario) });
   })
 );
 

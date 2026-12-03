@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import fptLogo from '../assets/fpt-logo-full.png';
 
@@ -72,6 +72,9 @@ export default function Login() {
             {cargando ? 'Ingresando…' : 'Iniciar sesión'}
           </button>
         </form>
+        <p style={{ textAlign: 'center', marginTop: 16, fontSize: 13 }}>
+          ¿No tienes cuenta? <Link to="/registro">Crear cuenta</Link>
+        </p>
       </div>
     </div>
   );

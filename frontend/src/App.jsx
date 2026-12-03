@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Login from './pages/Login.jsx';
+import Registro from './pages/Registro.jsx';
+import RegistroConfirmar from './pages/RegistroConfirmar.jsx';
 import FirmarEspera from './pages/FirmarEspera.jsx';
 import Layout from './components/Layout.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
@@ -59,6 +61,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/registro" element={<Registro />} />
+      <Route path="/registro/confirmar" element={<RegistroConfirmar />} />
       <Route path="/firmar-espera" element={<FirmarEspera />} />
 
       <Route
